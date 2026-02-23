@@ -136,6 +136,85 @@
     background: rgba(239, 68, 68, 0.2);
 }
 
+.dc-token-usage {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: rgba(110, 231, 247, 0.1);
+    border: 1px solid rgba(110, 231, 247, 0.3);
+    font-size: 11px;
+    color: var(--dc-cyan);
+    font-family: var(--dc-font-mono);
+    transition: all 0.3s ease;
+}
+
+.dc-token-usage__icon {
+    font-size: 14px;
+    line-height: 1;
+}
+
+.dc-token-usage__text {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.dc-token-usage__text em {
+    opacity: 0.7;
+    font-style: normal;
+    font-weight: 600;
+}
+
+.dc-token-usage--warning {
+    background: rgba(251, 191, 36, 0.15);
+    border-color: rgba(251, 191, 36, 0.4);
+    color: rgb(251, 191, 36);
+}
+
+.dc-token-usage--warning .dc-token-usage__icon {
+    animation: dc-pulse-warning 2s ease-in-out infinite;
+}
+
+.dc-token-usage--danger {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: rgb(239, 68, 68);
+}
+
+.dc-token-usage--danger .dc-token-usage__icon {
+    animation: dc-pulse-danger 1s ease-in-out infinite;
+}
+
+@keyframes dc-pulse-warning {
+
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+
+    50% {
+        transform: scale(1.1);
+        opacity: 0.8;
+    }
+}
+
+@keyframes dc-pulse-danger {
+
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+
+    50% {
+        transform: scale(1.15);
+        opacity: 0.7;
+    }
+}
+
 .dc-logo {
     width: 36px;
     height: 36px;
@@ -380,6 +459,7 @@
     cursor: pointer;
     font-family: var(--dc-font-display);
     transition: background 0.15s, border-color 0.15s;
+    text-align: left;
 }
 
 .dc-suggestion:hover {
@@ -400,6 +480,7 @@
     flex: 1;
     overflow-y: auto;
     padding-bottom: 24px;
+    padding-right: 8px;
 }
 
 .dc-message {

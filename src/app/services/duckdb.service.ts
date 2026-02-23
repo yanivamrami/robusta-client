@@ -1,5 +1,6 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 import * as duckdb from '@duckdb/duckdb-wasm';
+import { lastValueFrom } from 'rxjs';
 
 export interface SchemaColumn {
     name: string;
@@ -22,6 +23,8 @@ export class DuckDBService {
     private connection: duckdb.AsyncDuckDBConnection | null = null;
     private initialized = false;
     private file: File | null = null;
+    private openRouter: any = null; // Dynamically loaded to avoid circular dependency
+    private injector = inject(Injector);
 
     constructor() { }
 
@@ -181,8 +184,34 @@ export class DuckDBService {
                 ? this.formatFileSize(this.file.size)
                 : this.formatFileSize(rowCount * columns.length * 50); // rough estimate
 
-            // Generate suggestions based on column names
-            const suggestions = this.generateSuggestions(columns);
+            // Generate suggestions based on column names using LLM
+            console.log('🎯 Generating smart suggestions for the dataset...');
+            const suggestionsStart = performance.now();
+            let suggestions: string[];
+
+            try {
+                // Lazy-load OpenRouterService to avoid circular dependency
+                if (!this.openRouter) {
+                    const { OpenRouterService } = await import('./openrouter.service');
+                    this.openRouter = this.injector.get(OpenRouterService);
+                }
+
+                const schemaPreview = {
+                    columns,
+                    rowCount,
+                    fileSize,
+                    suggestions: [], // Empty for now
+                    tableName
+                };
+
+                suggestions = await lastValueFrom(this.openRouter.generateSuggestions(schemaPreview));
+                const suggestionsDuration = (performance.now() - suggestionsStart).toFixed(0);
+                console.log(`✅ Generated ${suggestions.length} suggestions (${suggestionsDuration}ms)`);
+            } catch (error) {
+                const suggestionsDuration = (performance.now() - suggestionsStart).toFixed(0);
+                console.warn(`⚠️ Failed to generate LLM suggestions (${suggestionsDuration}ms), using fallback:`, error);
+                suggestions = this.generateSuggestionsFallback(columns);
+            }
 
             return {
                 columns,
@@ -272,9 +301,9 @@ export class DuckDBService {
     }
 
     /**
-     * Generate smart suggestions based on schema
+     * Generate fallback suggestions when LLM fails
      */
-    private generateSuggestions(columns: SchemaColumn[]): string[] {
+    private generateSuggestionsFallback(columns: SchemaColumn[]): string[] {
         // Standard prompts
         const standardPrompts = [
             'What is the average base salary by department?',

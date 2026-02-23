@@ -34,6 +34,7 @@ export class App {
   isThinking = signal(false);
   isDragging = signal(false);
   schemaExpanded = signal(false);
+  tokenUsage = signal({ total: 0, percentage: 0 });
 
   private shouldScroll = false;
 
@@ -77,11 +78,21 @@ export class App {
     this.inputText.set('');
     this.isThinking.set(false);
     this.schemaExpanded.set(false);
+    this.tokenUsage.set({ total: 0, percentage: 0 });
+    this.openRouter.resetSessionUsage();
     console.log('✅ Application reset complete');
   }
 
   toggleSchema() {
     this.schemaExpanded.set(!this.schemaExpanded());
+  }
+
+  updateTokenUsage() {
+    const usage = this.openRouter.getSessionUsage();
+    this.tokenUsage.set({
+      total: usage.total,
+      percentage: parseFloat(usage.percentageUsed)
+    });
   }
 
   // ──File Handling ─────────────────────────────────────────
@@ -106,6 +117,9 @@ export class App {
       this.schema.set(extractedSchema);
       const schemaDuration = (performance.now() - schemaStart).toFixed(0);
       console.log(`✅ Schema extracted (${schemaDuration}ms)`);
+
+      // Update token usage after schema extraction (includes suggestions generation)
+      this.updateTokenUsage();
 
       const totalDuration = (performance.now() - startTime).toFixed(0);
       console.log(`✅ Total file loading time: ${totalDuration}ms`);
@@ -245,6 +259,9 @@ export class App {
         chart: answerResponse.chart,
         sqlQuery: sqlQuery
       }]);
+
+      // Update token usage after answer generation
+      this.updateTokenUsage();
 
       const totalDuration = (performance.now() - startTime).toFixed(0);
       console.log('');

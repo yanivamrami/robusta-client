@@ -14,6 +14,16 @@
     <div class="dc-header__file">
       <span class="dc-file-badge">{{ uploadedFile()!.name }}</span>
       <button class="dc-reset-btn" (click)="onReset()" title="Upload a new file">×</button>
+      @if (tokenUsage().total > 0) {
+      <div class="dc-token-usage" [class.dc-token-usage--warning]="tokenUsage().percentage > 80"
+        [class.dc-token-usage--danger]="tokenUsage().percentage > 90">
+        <span class="dc-token-usage__icon">🧠</span>
+        <span class="dc-token-usage__text">
+          {{ tokenUsage().total | number }} tokens
+          <em>({{ tokenUsage().percentage | number:'1.1-1' }}%)</em>
+        </span>
+      </div>
+      }
     </div>
     }
   </header>

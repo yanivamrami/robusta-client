@@ -1,9 +1,10 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { Schema } from './duckdb.service';
+import { MODEL_CONFIG } from '../config/model.config';
 
 export interface OpenRouterRequest {
     model: string;
@@ -15,7 +16,14 @@ export interface OpenRouterResponse {
         message: {
             content: string;
         };
+        finish_reason?: string;
     }[];
+    usage?: {
+        prompt_tokens: number;
+        completion_tokens: number;
+        total_tokens: number;
+    };
+    model?: string;
 }
 
 export interface QueryResponse {
@@ -44,8 +52,35 @@ export interface AnswerResponse {
 })
 export class OpenRouterService {
     private apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+    private sessionTokens = {
+        prompt: 0,
+        completion: 0,
+        total: 0
+    };
 
     constructor(private http: HttpClient) { }
+
+    /**
+     * Get current session token usage with percentage
+     */
+    getSessionUsage() {
+        return {
+            ...this.sessionTokens,
+            contextWindow: MODEL_CONFIG.contextWindow,
+            percentageUsed: (this.sessionTokens.total / MODEL_CONFIG.contextWindow * 100).toFixed(2)
+        };
+    }
+
+    /**
+     * Reset session token counters (called on file upload reset)
+     */
+    resetSessionUsage() {
+        this.sessionTokens = {
+            prompt: 0,
+            completion: 0,
+            total: 0
+        };
+    }
 
     sendMessage(messages: { role: string; content: string }[]): Observable<OpenRouterResponse> {
         const headers = new HttpHeaders({
@@ -56,11 +91,20 @@ export class OpenRouterService {
         });
 
         const body: OpenRouterRequest = {
-            model: 'anthropic/claude-sonnet-4-6',
+            model: MODEL_CONFIG.model,
             messages: messages
         };
 
-        return this.http.post<OpenRouterResponse>(this.apiUrl, body, { headers });
+        return this.http.post<OpenRouterResponse>(this.apiUrl, body, { headers }).pipe(
+            tap(response => {
+                // Track token usage
+                if (response.usage) {
+                    this.sessionTokens.prompt += response.usage.prompt_tokens;
+                    this.sessionTokens.completion += response.usage.completion_tokens;
+                    this.sessionTokens.total += response.usage.total_tokens;
+                }
+            })
+        );
     }
 
     /**
@@ -118,6 +162,14 @@ CRITICAL RULES:
                         throw new Error('No query field in response');
                     }
                     console.log('   Parsed query:', parsed.query);
+
+                    // Log token usage
+                    if (response.usage) {
+                        const usage = this.getSessionUsage();
+                        console.log('   📊 Token Usage:', `${response.usage.prompt_tokens.toLocaleString()} prompt + ${response.usage.completion_tokens.toLocaleString()} completion = ${response.usage.total_tokens.toLocaleString()} total`);
+                        console.log('   📈 Session Total:', `${usage.total.toLocaleString()} / ${MODEL_CONFIG.contextWindow.toLocaleString()} (${usage.percentageUsed}%)`);
+                    }
+
                     return { query: parsed.query };
                 } catch (error) {
                     console.error('❌ [OpenRouter] Failed to parse query response:', content, error);
@@ -255,6 +307,14 @@ Provide a natural language answer and chart config if appropriate.`;
                     }
 
                     console.log('   Parsed answer:', parsed.answer.substring(0, 100) + '...');
+
+                    // Log token usage
+                    if (response.usage) {
+                        const usage = this.getSessionUsage();
+                        console.log('   📊 Token Usage:', `${response.usage.prompt_tokens.toLocaleString()} prompt + ${response.usage.completion_tokens.toLocaleString()} completion = ${response.usage.total_tokens.toLocaleString()} total`);
+                        console.log('   📈 Session Total:', `${usage.total.toLocaleString()} / ${MODEL_CONFIG.contextWindow.toLocaleString()} (${usage.percentageUsed}%)`);
+                    }
+
                     if (parsed.chart) {
                         console.log('   📊 Chart selected:', parsed.chart.type);
                         console.log('      Chart title:', parsed.chart.title);
@@ -283,6 +343,86 @@ Provide a natural language answer and chart config if appropriate.`;
                         answer: 'Query executed successfully. Results retrieved from the database.',
                         chart: undefined
                     };
+                }
+            })
+        );
+    }
+
+    /**
+     * Generate smart query suggestions based on actual schema
+     */
+    generateSuggestions(schema: Schema): Observable<string[]> {
+        console.log('🤖 [OpenRouter] Generating suggestions based on schema...');
+
+        const columnsDescription = schema.columns
+            .map(col => `${col.name} (${col.type})`)
+            .join(', ');
+
+        const prompt = `You are a data analyst helping users explore their dataset. 
+
+Dataset Schema:
+- Table name: ${schema.tableName}
+- Row count: ${schema.rowCount.toLocaleString()}
+- Columns: ${columnsDescription}
+
+Generate 15 example questions that users might want to ask about this data:
+- First 10 should be SIMPLE questions (single metric, single dimension)
+- Last 5 should be COMPLEX questions (multiple metrics, relationships, trends)
+
+Requirements:
+1. Use ACTUAL column names from the schema above
+2. Questions should be natural language (how users would actually ask)
+3. Simple questions: "What is the average [COLUMN] by [COLUMN]?" or "How many [COLUMN] are there?"
+4. Complex questions: Multi-dimensional comparisons, trends, correlations with 2-3 metrics
+5. Vary the question types (aggregations, distributions, comparisons, trends)
+6. Make questions specific and actionable
+
+Return ONLY a valid single-line JSON array of 15 strings, nothing else:
+["question 1", "question 2", ..., "question 15"]
+
+Do NOT include markdown, explanations, or line breaks. Just the JSON array.`;
+
+        const messages = [
+            { role: 'user', content: prompt }
+        ];
+
+        return this.sendMessage(messages).pipe(
+            map(response => {
+                const content = response.choices[0]?.message?.content?.trim() || '';
+                console.log('🤖 [OpenRouter] Raw suggestions response:', content.substring(0, 200) + '...');
+
+                try {
+                    // Try to extract JSON from the response
+                    let jsonStr = content;
+
+                    // Remove markdown code blocks if present
+                    jsonStr = jsonStr.replace(/```json\s*/g, '').replace(/```\s*/g, '');
+
+                    // Parse the JSON array
+                    const suggestions = JSON.parse(jsonStr);
+
+                    if (!Array.isArray(suggestions)) {
+                        throw new Error('Response is not an array');
+                    }
+
+                    if (suggestions.length !== 15) {
+                        console.warn(`⚠️ [OpenRouter] Expected 15 suggestions, got ${suggestions.length}`);
+                    }
+
+                    console.log(`✅ [OpenRouter] Generated ${suggestions.length} suggestions`);
+
+                    // Log token usage
+                    if (response.usage) {
+                        const usage = this.getSessionUsage();
+                        console.log('   📊 Token Usage:', `${response.usage.prompt_tokens.toLocaleString()} prompt + ${response.usage.completion_tokens.toLocaleString()} completion = ${response.usage.total_tokens.toLocaleString()} total`);
+                        console.log('   📈 Session Total:', `${usage.total.toLocaleString()} / ${MODEL_CONFIG.contextWindow.toLocaleString()} (${usage.percentageUsed}%)`);
+                    }
+
+                    return suggestions;
+                } catch (error) {
+                    console.error('❌ [OpenRouter] Failed to parse suggestions:', error);
+                    console.error('   Raw content was:', content);
+                    throw error; // Throw to let caller handle fallback
                 }
             })
         );

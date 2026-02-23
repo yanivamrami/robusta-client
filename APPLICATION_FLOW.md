@@ -74,16 +74,32 @@ const extractedSchema = await this.duckdb.getSchema()
 - Column names and types
 - Row count
 - File size
-- 15 pre-generated suggestion prompts (10 standard + 5 complex)
+- 15 dynamically generated suggestion prompts based on actual schema (via Claude)
+
+**Suggestion Generation Process:**
+1. Extracts column names and types from the loaded table
+2. Sends schema details to Claude via OpenRouter API
+3. Claude analyzes the columns and generates contextual questions:
+   - 10 simple questions (single metric, single dimension)
+   - 5 complex questions (multi-dimensional, relationships, trends)
+4. Questions use **actual column names** from the CSV
+5. Fallback to generic suggestions if LLM call fails
+
+**Example:**
+- CSV columns: `employee_name`, `salary`, `department`, `hire_date`
+- Generated suggestion: "What is the average salary by department?"
+- Another suggestion: "Show me the hiring trend by year, broken down by department"
+
+**Time Cost:** Adds ~1-2 seconds to schema extraction (async LLM call)
 
 #### 2.3 Update UI
 - Sets `uploadedFile` signal
 - Sets `schema` signal
 - Adds welcome message to `messages` array
 - Displays schema panel (collapsed by default)
-- Shows suggestion prompts
+- Shows suggestion prompts (dynamically generated based on actual columns)
 
-**Total Time:** ~2-3 seconds for typical CSV files
+**Total Time:** ~3-5 seconds for typical CSV files (includes LLM suggestion generation)
 
 ---
 
